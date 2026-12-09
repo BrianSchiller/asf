@@ -254,3 +254,17 @@ def test_constructor_arguments_are_captured() -> None:
     assert sel.init_params_["budget"] == 50.0  # flattened **kwargs
     params = sel.describe_params()
     assert params["random_state"] == 4 and params["window_size"] == 200
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: OnlinePairwiseSelector(reference_perod=3),
+        lambda: OnlinePairwiseSelector(retrain_policy={"every": 100}),
+        lambda: ThompsonSamplingSelector(budgte=10.0),
+    ],
+)
+def test_unknown_selector_parameters_are_rejected(make) -> None:  # type: ignore[no-untyped-def]
+    # AbstractSelector swallows **kwargs; a typo must not fall back silently.
+    with pytest.raises(TypeError, match="unknown parameter"):
+        make()

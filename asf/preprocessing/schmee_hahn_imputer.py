@@ -57,10 +57,13 @@ def schmee_hahn_impute(
         if mask_cens.any():
             mu_c = mu_all[mask_cens]
             z = (budget - mu_c) / sigma
-            sf = 1.0 - norm.cdf(z)
-            sf = np.maximum(sf, 1e-12)
-            expected = mu_c + sigma * (norm.pdf(z) / sf)
-            y_imputed[mask_cens] = expected
+            # Inverse Mills ratio phi(z) / (1 - Phi(z)) in log space: the
+            # naive 1 - norm.cdf(z) underflows to 0 for z > ~8, which would
+            # impute far-tail timeouts at mu_c, i.e. below the budget.
+            mills = np.exp(norm.logpdf(z) - norm.logsf(z))
+            expected = mu_c + sigma * mills
+            # E[Y | Y >= budget] >= budget; guard against rounding.
+            y_imputed[mask_cens] = np.maximum(expected, budget)
 
             delta = np.max(np.abs(y_imputed[mask_cens] - prev_vals[mask_cens]))
         else:

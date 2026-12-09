@@ -72,7 +72,8 @@ class FrugalPairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
       the chosen one are both predicted to time out (JAIR, Algorithm 2);
       ``timeout_voting`` excludes predicted timeouts from voting unless all
       are (arXiv, Section 3.2). Runtimes ``>= cutoff`` count as timeouts
-      (``None``: ``budget``, else the first observation's cutoff).
+      (``None``: ``budget``, else the first observation's cutoff). A warm
+      start of a minimised metric needs ``cutoff`` or ``budget``.
     * **Updates.** After every ``update_every`` instances only the pairs and
       timeout predictors of algorithms that ran are refitted.
 
@@ -155,10 +156,12 @@ class FrugalPairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
         if _proba_estimator(self._make_model()) is None:
             raise TypeError("model_class must provide predict_proba.")
         self._cutoff = self.cutoff if self.cutoff is not None else self.budget
-        if self.uses_timeouts and len(features) > 0 and self._cutoff is None:
+        if len(features) > 0 and self._cutoff is None and not self.maximize:
+
             raise ValueError(
-                "Timeout predictors on a warm start need cutoff= (or budget=) "
-                "to label timeouts in the warm-start data."
+                "A warm start needs cutoff= (or budget=) to recognise timeouts "
+                "in the warm-start data; pass cutoff=float('inf') if no run "
+                "was censored."
             )
         self._rng = np.random.default_rng(self.random_state)
         self._n_usable = len(features)

@@ -152,6 +152,7 @@ class AbstractOnlineSelector(AbstractSelector):
         detector_reference_size: int | None = None,
         **kwargs: Any,
     ) -> None:
+        _reject_unknown_kwargs(type(self), kwargs)
         super().__init__(**kwargs)
         self.window_size = None if window_size is None else int(window_size)
         if detector is not None and not isinstance(
@@ -542,6 +543,32 @@ def _as_responses(value: DriftResponses) -> tuple[AbstractDriftResponse, ...]:
                 f"{type(item).__name__}."
             )
     return items
+
+
+def _reject_unknown_kwargs(cls: type, kwargs: Mapping[str, Any]) -> None:
+    """
+    Raise for keyword arguments no ``__init__`` in ``cls``'s MRO declares.
+
+    ``AbstractSelector.__init__`` accepts and ignores ``**kwargs``, so without
+    this check a misspelt parameter (e.g. from a YAML config) would silently
+    fall back to its default.
+    """
+    if not kwargs:
+        return
+    accepted: set[str] = set()
+    for klass in cls.__mro__:
+        init = klass.__dict__.get("__init__")
+        if init is None or klass is object:
+            continue
+        for param in inspect.signature(inspect.unwrap(init)).parameters.values():
+            if param.kind not in (
+                inspect.Parameter.VAR_KEYWORD,
+                inspect.Parameter.VAR_POSITIONAL,
+            ):
+                accepted.add(param.name)
+    unknown = sorted(set(kwargs) - accepted)
+    if unknown:
+        raise TypeError(f"{cls.__name__} got unknown parameter(s): {unknown}")
 
 
 def _capture_init_params(init: Callable[..., None]) -> Callable[..., None]:

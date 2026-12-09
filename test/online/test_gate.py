@@ -518,7 +518,7 @@ def test_rate_sweep_in_a_selector(
 # -------------------------------------------------- frugal pairwise selector
 def _frugal_steps(gate: AbstractExtraRunGate) -> pd.DataFrame:
     selector = FrugalPairwiseSelector(
-        model_class=DecisionTreeClassifier, gate=gate, random_state=0
+        model_class=DecisionTreeClassifier, gate=gate, cutoff=CUTOFF, random_state=0
     )
     result = run_prequential(selector, make_stream(), n_warmstart=20)
     return result.steps.drop(columns=["selector_seconds", "detector_seconds"])
