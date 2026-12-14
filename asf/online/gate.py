@@ -8,7 +8,9 @@ behaviour (Rook: all ``n_additional`` nominees, bandits: none).
 :class:`ScoreGate` rates each instance with one number and fires either above
 a ``threshold`` or on the ``rate`` share of highest-rated recent instances.
 Criteria: :class:`UncertaintyGate`, :class:`CloseCallGate`,
-:class:`UnfamiliarityGate`, :class:`TimeoutRiskGate`.
+:class:`UnfamiliarityGate`, :class:`TimeoutRiskGate`, and the baseline
+:class:`RandomGate`. Full rounds of all algorithms: :class:`AfterDriftGate`
+(after a drift signal) and :class:`PeriodicGate` (every ``every`` instances).
 """
 
 from __future__ import annotations
@@ -138,6 +140,37 @@ class AfterDriftGate(AbstractExtraRunGate):
 
     def extras(self, context: GateContext) -> Sequence[str]:
         if context.steps_since_drift == 1:  # the signal came on the previous instance
+            return context.ranked_alternatives()
+        return self.gate.extras(context)
+
+    def observe(self, prediction: PredictionRecord, observation: "Observation") -> None:
+        self.gate.observe(prediction, observation)
+
+    def reset(self) -> None:
+        self.gate.reset()
+
+
+class PeriodicGate(AbstractExtraRunGate):
+    """
+    Run every algorithm on every ``every``-th instance (steps 0, ``every``,
+    ``2 every``, ...); ``gate`` (default: no extras) decides on all others.
+
+    The detector-free control for :class:`AfterDriftGate`: regular full
+    rounds instead of full rounds after a drift signal.
+    """
+
+    def __init__(self, every: int, gate: AbstractExtraRunGate | None = None) -> None:
+        if isinstance(every, bool) or int(every) != every or every < 1:
+            raise ValueError("every must be an integer >= 1.")
+        self.every = int(every)
+        self.gate = gate if gate is not None else NoExtrasGate()
+
+    @property
+    def needs_instance_score(self) -> bool:  # type: ignore[override]
+        return self.gate.needs_instance_score
+
+    def extras(self, context: GateContext) -> Sequence[str]:
+        if context.step % self.every == 0:
             return context.ranked_alternatives()
         return self.gate.extras(context)
 
@@ -331,3 +364,18 @@ class TimeoutRiskGate(ScoreGate):
         if runtime is None or not math.isfinite(runtime):
             return None
         return float(runtime)
+
+
+class RandomGate(ScoreGate):
+    """
+    Run extras on a random share ``rate`` of the instances, regardless of
+    the instance: the baseline for the criterion gates at the same budget.
+    """
+
+    def __init__(
+        self, rate: float, n: int | None = 1, *, random_state: int | None = None
+    ) -> None:
+        super().__init__(rate=rate, n=n, random_state=random_state)
+
+    def _score(self, context: GateContext) -> float | None:
+        return None

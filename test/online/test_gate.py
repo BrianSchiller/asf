@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-
+from dataclasses import replace
 from typing import Any, Callable, Mapping
 
 import numpy as np
@@ -20,6 +20,8 @@ from asf.online.gate import (
     CloseCallGate,
     GateContext,
     NoExtrasGate,
+    PeriodicGate,
+    RandomGate,
     ScoreGate,
     TimeoutRiskGate,
     UncertaintyGate,
@@ -357,6 +359,46 @@ def test_timeout_risk_gate_uses_the_predicted_runtime() -> None:
 
 
 # ------------------------------------------------------------ validation
+def test_random_gate_ignores_the_instance_and_fires_at_rate() -> None:
+    gate = RandomGate(rate=0.3, random_state=0)
+    fired = np.array([_fires(gate, u) for u in np.linspace(0, 1, 4000)])
+    assert fired.mean() == pytest.approx(0.3, abs=0.03)
+    # Independent of the score: as often on low as on high uncertainty.
+    assert fired[:2000].mean() == pytest.approx(fired[2000:].mean(), abs=0.05)
+    assert gate.last_score_ is None and len(gate._window) == 0
+    assert list(RandomGate(rate=1.0, n=None).extras(_ctx(0.0))) == ["b", "c"]
+    assert not _decisions(RandomGate(rate=0.0), [0.5] * 50).any()
+    again = RandomGate(rate=0.3, random_state=0)
+    np.testing.assert_array_equal(_decisions(again, [None] * 100), fired[:100])
+
+
+def test_periodic_gate_runs_all_every_k_steps_else_the_inner_gate() -> None:
+    def extras(gate: AbstractExtraRunGate, step: int) -> list[str]:
+        ctx = _ctx(0.9, candidates=("b",), scores={"a": 3.0, "b": 1.0, "c": 2.0})
+        return list(gate.extras(replace(ctx, step=step)))
+
+    gate = PeriodicGate(every=3)
+    full = ["b", "c"]
+    assert [extras(gate, t) for t in range(5)] == [full, [], [], full, []]
+    with_inner = PeriodicGate(every=3, gate=UncertaintyGate(0.5))
+    assert [extras(with_inner, t) for t in range(4)] == [full, ["b"], ["b"], full]
+    assert PeriodicGate(2, UnfamiliarityGate(0.1)).needs_instance_score
+    assert not PeriodicGate(2).needs_instance_score
+    for bad in (0, -1, 1.5, True):
+        with pytest.raises(ValueError):
+            PeriodicGate(bad)  # type: ignore[arg-type]
+
+
+def test_periodic_gate_inside_a_selector() -> None:
+    sel = ThompsonSamplingSelector(
+        budget=CUTOFF, gate=PeriodicGate(every=4), random_state=0
+    )
+    res = run_prequential(sel, three_algo_stream(), n_warmstart=10)
+    n_runs = res.steps["n_runs"].to_numpy()
+    full = np.arange(len(n_runs)) % 4 == 0
+    assert (n_runs[full] == 3).all() and (n_runs[~full] == 1).all()
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

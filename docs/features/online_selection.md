@@ -107,7 +107,9 @@ nominees first and then by descending score.
 default gate, so every selector keeps its built-in behaviour: the Rook
 selector runs `n_additional` extras, the bandits none. `NoExtrasGate()` runs
 none. `AfterDriftGate(gate)` runs every algorithm on the first instance
-after a drift signal and leaves all other instances to `gate`. The selector
+after a drift signal and leaves all other instances to `gate`.
+`PeriodicGate(every, gate)` does the same on every `every`-th instance, with
+no detector (the control for `AfterDriftGate`). The selector
 rejects unknown algorithms and drops duplicates and the primary choice from a
 gate's answer.
 
@@ -123,12 +125,13 @@ instances with the highest ratings:
 | `CloseCallGate` | how close the two best entries of `scores` are (vote gap, predicted-runtime gap) | `PredictionRecord.scores` (pairwise selectors, EPM, bandits) |
 | `UnfamiliarityGate` | the detector's per-instance score | a feature detector with `score` (PCA, KS ensemble) |
 | `TimeoutRiskGate` | the predicted runtime of the chosen algorithm | `PredictionRecord.predicted_runtime` (EPM, bandits) |
+| `RandomGate` | nothing: a random share `rate` of instances (baseline at equal budget) | — (`rate` only) |
 
 All of them are in `asf.online.gate`. Each takes exactly one of two rules:
 
 ```python
 from asf.online.gate import (
-    CloseCallGate, TimeoutRiskGate, UncertaintyGate, UnfamiliarityGate
+    CloseCallGate, RandomGate, TimeoutRiskGate, UncertaintyGate, UnfamiliarityGate
 )
 
 UncertaintyGate(threshold=0.25)              # fixed: uncertainty >= 0.25
@@ -137,6 +140,7 @@ CloseCallGate(max_gap=1)                     # fixed: the two best differ by at 
 CloseCallGate(rate=0.2, relative=True)       # gap relative to the larger score
 UnfamiliarityGate(rate=0.2)                  # needs detector=... on the selector
 TimeoutRiskGate(threshold=0.8 * cutoff)      # fixed: predicted runtime in seconds
+RandomGate(rate=0.2, random_state=0)         # any 20% of instances, at random
 ```
 
 * **Fixed threshold.** Fire if the rating reaches the threshold. Its scale
