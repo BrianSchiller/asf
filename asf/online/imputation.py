@@ -10,7 +10,11 @@ selector's belief ``N(mean, sd**2)`` on its model's scale:
 * :class:`ExpectedImputer` -- ``E[y | y >= bound]`` (Buckley and James 1979;
   one step of Schmee and Hahn 1979).
 * :class:`SampledImputer` -- a draw from the belief above ``bound``
-  (Algorithm 1, lines 17-20 of Tornede et al., and their code).
+  (the Buckley-James-inspired sampling of their revisited Thompson
+  sampling, ``bj_thompson``, Section 5.2, and their code).
+
+Sources are cited by name and section, not by equation number, because the
+numbering differs between versions of the paper.
 
 Reference
 ---------
@@ -55,7 +59,8 @@ class CensoredImputer(ABC):
 
 
 class CutoffImputer(CensoredImputer):
-    """Impute the bound itself (eq. 11 of Tornede et al.; biased downwards)."""
+    """Impute the bound itself (Tornede et al., Section 4.1, "imputation-based
+    upper confidence bounds"; biased downwards)."""
 
     USES_MODEL = False
 
@@ -70,7 +75,7 @@ class CutoffImputer(CensoredImputer):
 
 
 class DropCensored(CensoredImputer):
-    """Ignore censored values (eq. 9 of Tornede et al., BlindUCB)."""
+    """Ignore censored values (Tornede et al., Section 4, BlindUCB)."""
 
     USES_MODEL = False
 
@@ -91,7 +96,7 @@ class ExpectedImputer(CensoredImputer):
         mean + sd * phi(a) / (1 - Phi(a)),    a = (bound - mean) / sd
 
     (computed in log space). Buckley and James (1979), as described by
-    Tornede et al.; one step of Schmee and Hahn (1979). ``sd == 0`` gives
+    Tornede et al. (Section 5.2); one step of Schmee and Hahn (1979). ``sd == 0`` gives
     ``max(mean, bound)``, ``sd == inf`` gives ``bound``.
     """
 
@@ -120,8 +125,8 @@ class SampledImputer(CensoredImputer):
     """
     Impute a draw from ``N(mean, sd**2)`` above ``bound``.
 
-    Rejection sampling as in Tornede et al. (Algorithm 1, lines 17-20, and
-    their code): the first of ``max_tries`` draws above ``bound``, else
+    Rejection sampling as in Tornede et al. (the Buckley-James-inspired
+    imputation of revisited Thompson sampling, Section 5.2, and their code): the first of ``max_tries`` draws above ``bound``, else
     ``bound``. Their ``sd`` is that of the mean prediction, hence
     ``PREDICTIVE = False``. ``sd == inf`` gives ``bound``.
     """

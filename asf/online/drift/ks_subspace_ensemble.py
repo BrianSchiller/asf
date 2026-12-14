@@ -114,8 +114,9 @@ class KSSubspaceEnsembleDetector(AbstractDriftDetector):
     reference (the last ``reference_size`` fit rows, ``None`` = all), so a
     signal comes up to ``stride`` instances late. While the buffer mixes
     data from before and after a drift, later checks can signal again.
-    Unmonitored features, missing values and features with fewer than two
-    values do not vote.
+    Unmonitored features and missing values do not vote, nor does a feature
+    with fewer than two non-missing values in the reference or the window: a
+    subspace's share is taken over its voting features only.
 
     Parameters
     ----------
@@ -129,7 +130,7 @@ class KSSubspaceEnsembleDetector(AbstractDriftDetector):
         Significance level of each KS test.
 
     Attributes: ``subspaces_``, ``critical_value_`` (for full, NaN-free
-    samples), ``last_votes_`` (per feature) and ``last_score_`` (largest
+    samples), ``last_votes_`` (per voting feature) and ``last_score_`` (largest
     rejecting share of any subspace; drift if above 0.5).
     """
 
@@ -245,15 +246,24 @@ class KSSubspaceEnsembleDetector(AbstractDriftDetector):
         """Run all KS tests on the current window and combine the votes."""
         window = np.vstack(self._window)
         rejects = np.zeros(len(self.feature_names_), dtype=bool)
+        votes = np.zeros(len(self.feature_names_), dtype=bool)  # testable
         for j in self._monitored:
             reference, recent = self._reference[j], _clean_sorted(window[:, j])
             if len(reference) < 2 or len(recent) < 2:
-                continue
+                continue  # untestable: no vote either way
+            votes[j] = True
             threshold = ks_critical_value(self.alpha, len(reference), len(recent))
             rejects[j] = _ks_sorted(reference, recent) > threshold
-        shares = [float(rejects[g].mean()) for g in self._groups]
+        # Share of rejecting tests among the subspace's *voting* features
+        # (0 if none of them can be tested).
+        shares = [
+            float(rejects[g].sum() / votes[g].sum()) if votes[g].any() else 0.0
+            for g in self._groups
+        ]
         self.last_votes_ = {
-            self.feature_names_[j]: bool(rejects[j]) for j in self._monitored
+            self.feature_names_[j]: bool(rejects[j])
+            for j in self._monitored
+            if votes[j]
         }
         self.last_score_ = max(shares)
         return self.last_score_ > 0.5

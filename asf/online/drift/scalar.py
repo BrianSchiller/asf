@@ -32,7 +32,9 @@ from asf.online.imputation import CensoredImputer, CutoffImputer
 class _CensoredInput:
     """
     Imputes censored values for scalar detectors from the running mean and
-    sd of the uncensored ones (no belief, ``sd = inf``, before two of them).
+    sample sd of the uncensored ones (no belief, ``sd = inf``, before two of
+    them). The sample sd is used for every rule, also a non-``PREDICTIVE``
+    one such as :class:`SampledImputer`.
     ``imputation=None`` uses the bound; the rng restarts at every reset.
     """
 
@@ -68,9 +70,11 @@ class _CensoredInput:
         mean, sd = value, math.inf
         if self.imputation_.USES_MODEL and self._n_exact >= 2:
             mean = self._mean_exact
+            # Spread of a new value (sample sd), for every rule: a detector
+            # has no model, and the sd of the mean (what a non-PREDICTIVE
+            # rule asks for in the bandits) shrinks with n, so a sampled
+            # value would (almost) never clear the bound.
             sd = math.sqrt(self._ss_exact / (self._n_exact - 1))
-            if not self.imputation_.PREDICTIVE:  # spread of the mean itself
-                sd /= math.sqrt(self._n_exact)
         imputed = float(self.imputation_(value, mean, sd, self._rng)[0])
         return None if math.isnan(imputed) else max(imputed, value)
 

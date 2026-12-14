@@ -50,7 +50,7 @@ def _ctx(
     uncertainty: float | None = None,
     scores: Mapping[str, float] | None = None,
     predicted_runtime: float | None = None,
-    candidates: tuple[str, ...] = ("b", "c"),
+    candidates: tuple[str, ...] | None = ("b", "c"),
     instance_score: float | None = None,
 ) -> GateContext:
     record = PredictionRecord(
@@ -280,11 +280,20 @@ def test_extras_are_the_first_n_nominees() -> None:
 
 
 def test_extras_fall_back_to_ranked_alternatives_without_nominees() -> None:
-    # A bandit nominates nothing: the best-scored other algorithms are used.
-    ctx = _ctx(scores={"a": 3.0, "b": 1.0, "c": 2.0}, candidates=())
+    # A selector gives no nominee list: the best-scored others are used.
+    ctx = _ctx(scores={"a": 3.0, "b": 1.0, "c": 2.0}, candidates=None)
     assert list(CloseCallGate(rate=1.0).extras(ctx)) == ["c"]
     assert list(CloseCallGate(rate=1.0, n=None).extras(ctx)) == ["c", "b"]
     assert list(CloseCallGate(rate=0.0, n=None).extras(ctx)) == []
+
+
+def test_an_empty_nominee_list_runs_nothing() -> None:
+    # e.g. frugal's timeout_filter removed every nominee: a firing gate must
+    # not fall back to exactly the algorithms that were filtered out.
+    ctx = _ctx(0.9, scores={"a": 3.0, "b": 1.0, "c": 2.0}, candidates=())
+    assert list(CloseCallGate(rate=1.0, n=None).extras(ctx)) == []
+    assert list(UncertaintyGate(rate=1.0, n=None).extras(ctx)) == []
+    assert list(UncertaintyGate(0.0).extras(ctx)) == []
 
 
 # ------------------------------------------------------------- criteria

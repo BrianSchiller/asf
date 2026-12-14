@@ -63,11 +63,13 @@ class FrugalPairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
     * **Labels.** A finished run beats a timeout; two timeouts are not used
       (Algorithm 1, line 7); equal performance counts for ``i``.
     * **Uncertainty.** Nominees are the other algorithms, most uncertain pair
-      (:func:`least_confidence`) first; ``uncertainty`` is the first
-      nominee's. The default gate runs it if that reaches 0.25.
+      (:func:`least_confidence`) first; ``uncertainty`` is the largest over
+      the nominees (the first nominee's, except with ``"random"``). The
+      default gate runs the first nominee if it reaches 0.25.
       ``candidate_order="runner_up"`` nominates only the vote runner-up, so
-      extra runs go to a rival that might be better; ``"random"`` is the
-      paper's random baseline.
+      extra runs go to a rival that might be better; ``"random"`` shuffles
+      the nominees. The gate still fires on the uncertainty, so ``"random"``
+      is not the paper's random baseline (random instances get a label).
     * **Timeout predictors.** ``timeout_filter`` drops a nominee if it and
       the chosen one are both predicted to time out (JAIR, Algorithm 2);
       ``timeout_voting`` excludes predicted timeouts from voting unless all

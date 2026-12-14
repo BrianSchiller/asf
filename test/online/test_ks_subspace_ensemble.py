@@ -339,8 +339,7 @@ def test_missing_values_constant_columns_and_column_order() -> None:
     assert det.last_votes_ == {
         **{f: False for f in NAMES[:6]},
         "const": True,
-        "empty": False,
-    }
+    }  # "empty" cannot be tested, so it does not vote
 
     guided = KSSubspaceEnsembleDetector(subspace_size=3, random_state=0).fit(ref)
     assert not guided.update(sample(50, 1).assign(const=7.0, empty=np.nan)).drift
@@ -379,3 +378,17 @@ def test_same_random_state_gives_same_subspaces_and_signals(subspaces: str) -> N
     assert runs[0] == runs[1]
     refit = det.fit(sample(300, 0)).subspaces_  # fit restarts the generator
     assert refit == runs[0][0]
+
+
+def test_untestable_features_do_not_dilute_a_subspace() -> None:
+    # Subspace {f0, empty}: f0 rejects, "empty" has no reference values.
+    # It must not count as a "no drift" vote (share 1/1, not 1/2).
+    ref = sample(200, 0)
+    ref["empty"] = np.nan
+    det = KSSubspaceEnsembleDetector(subspaces=[["f0", "empty"]]).fit(ref)
+    new = sample(50, 1)
+    new["f0"] += 5.0
+    new["empty"] = 1.0
+    signal = det.update(new)
+    assert signal.drift and signal.score == 1.0
+    assert det.last_votes_ == {"f0": True}

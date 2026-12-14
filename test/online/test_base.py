@@ -233,6 +233,17 @@ def test_rook_defaults_to_retrain_response_and_retrains_once_per_step() -> None:
 
 
 # ------------------------------------------------------- protocol & params
+def test_static_selector_needs_the_same_maximize_as_the_wrapped_one() -> None:
+    with pytest.raises(ValueError, match="maximize"):
+        StaticOnlineSelector(PairwiseClassifier(model_class=_Dummy), maximize=True)
+    with pytest.raises(ValueError, match="maximize"):
+        StaticOnlineSelector(PairwiseClassifier(model_class=_Dummy, maximize=True))
+    both = StaticOnlineSelector(
+        PairwiseClassifier(model_class=_Dummy, maximize=True), maximize=True
+    )
+    assert both.maximize and both.selector.maximize
+
+
 def test_protocol_follows_n_warmstart() -> None:
     stream = make_stream()
     static = StaticOnlineSelector(PairwiseClassifier(model_class=_Dummy))

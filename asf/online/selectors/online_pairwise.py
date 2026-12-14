@@ -67,6 +67,10 @@ class OnlinePairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
     * **Retraining.** A drift signal triggers ``RetrainResponse`` by default
       (unless ``retrain_every`` is given): retrain on the full history
       (``window_size=None``) and refit the detector.
+      ``retrain_every=k`` retrains after every ``k`` instances; ``"code"``
+      follows ``StreamAS`` instead and retrains at 0-based instances ``k,
+      2k, ...`` (``fixedretrain50``: 50, 100, 150, ...; the training at the
+      end of a ``reference_period`` of ``k`` is the first of them).
 
     ``additional_strategy`` defaults to ``"error_guided"`` (paper; or
     ``"uniform"``) / ``"least_observed"`` (code; or ``"cost_based"``).
@@ -141,6 +145,7 @@ class OnlinePairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
         self.pair_f1_error_: np.ndarray = np.empty((0, 0))
         self._reference_remaining = 0
         self._adapt_now = False
+        self._reference_trained_at: int | None = None
 
     # ------------------------------------------------------------------ fit
     def _fit_initial(
@@ -171,6 +176,7 @@ class OnlinePairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
         else:
             self._reference_remaining = self.reference_period
         self._adapt_now = False
+        self._reference_trained_at = None
         if self._reference_remaining == 0:
             self._train()
             self.fit_detector()
@@ -224,6 +230,7 @@ class OnlinePairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
             # End of the reference period: train and fit the detector.
             self._train()
             self.fit_detector()
+            self._reference_trained_at = self.step_
             if self.variant == "paper":
                 self._adapt_now = False
                 return
@@ -233,6 +240,22 @@ class OnlinePairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
     def _adaptation_active(self) -> bool:
         """No detection or retraining during the reference period."""
         return self._adapt_now
+
+    def _retrain_due(self, every: int) -> bool:
+        """
+        ``"code"``: as ``StreamAS.check_retrain``, which tests the number of
+        *earlier* instances, so it retrains at 0-based indices ``every, 2
+        every, ...`` (on data including the current instance), not after
+        ``every`` instances. Not twice on the instance that ended the
+        reference period (already trained).
+        """
+        if self.variant != "code":
+            return super()._retrain_due(every)
+        return (
+            self.step_ >= every
+            and self.step_ % every == 0
+            and self._reference_trained_at != self.step_
+        )
 
     def _retrain(self) -> None:
         """Retrain every pair classifier on the full buffer."""

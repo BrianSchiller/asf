@@ -15,6 +15,9 @@ class StaticOnlineSelector(AbstractOnlineSelector):
     """
     An offline ASF selector (``prediction_mode="aslib"``) fitted once on the
     warm start and never updated: the "no adaptation" baseline.
+
+    ``maximize`` must match the wrapped selector's (it trains on the metric,
+    this wrapper scores it).
     """
 
     SUPPORTS_COLD_START = False
@@ -23,6 +26,12 @@ class StaticOnlineSelector(AbstractOnlineSelector):
         super().__init__(**kwargs)
         if selector.prediction_mode != "aslib":
             raise ValueError("The wrapped selector must use prediction_mode='aslib'.")
+        inner = getattr(selector, "maximize", None)
+        if inner is not None and bool(inner) != bool(self.maximize):
+            raise ValueError(
+                f"maximize={self.maximize} differs from the wrapped selector's "
+                f"maximize={inner}; set both to the same value."
+            )
         self.selector = selector
 
     def _fit_initial(

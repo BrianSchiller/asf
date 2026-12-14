@@ -59,8 +59,19 @@ class GateContext:
 
     @property
     def candidates(self) -> tuple[str, ...]:
-        """The selector's nominees for extra runs, most useful first."""
-        return self.prediction.candidates
+        """The selector's nominees for extra runs, most useful first (``()``
+        if it gave none)."""
+        return self.prediction.candidates or ()
+
+    def pool(self) -> tuple[str, ...]:
+        """
+        What a gate may pick from: the nominees if the selector gave any list
+        (even an empty one, e.g. all filtered out), else
+        :meth:`ranked_alternatives`.
+        """
+        if self.prediction.candidates is not None:
+            return tuple(self.prediction.candidates)
+        return self.ranked_alternatives()
 
     def ranked_alternatives(self) -> tuple[str, ...]:
         """
@@ -170,8 +181,10 @@ class ScoreGate(AbstractExtraRunGate):
       Unrated instances fire with probability ``q``. After a drift, scores
       rise and the gate fires more often until the window has turned over.
 
-    When it fires it runs the first ``n`` nominees (``None`` = all); without
-    nominees (bandits) the first ``n`` of :meth:`GateContext.ranked_alternatives`.
+    When it fires it runs the first ``n`` of :meth:`GateContext.pool`
+    (``None`` = all): the selector's nominees, none if it nominated none
+    (e.g. all filtered out), or :meth:`GateContext.ranked_alternatives` if it
+    gives no list.
     ``random_state`` seeds the tie-breaking; ``last_score_`` is the last rating.
     """
 
@@ -217,7 +230,7 @@ class ScoreGate(AbstractExtraRunGate):
         self.last_score_ = score
         if not self._fires(score):
             return ()
-        pool = context.candidates or context.ranked_alternatives()
+        pool = context.pool()
         return pool if self.n is None else pool[: self.n]
 
     def _fires(self, score: float | None) -> bool:

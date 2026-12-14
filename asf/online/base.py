@@ -263,7 +263,7 @@ class AbstractOnlineSelector(AbstractSelector):
         record = self._select(features)
         if not isinstance(record, PredictionRecord):
             raise TypeError("_select() must return a PredictionRecord.")
-        self._check_known([record.chosen, *record.candidates])
+        self._check_known([record.chosen, *(record.candidates or ())])
 
         if self.gate_.needs_instance_score:
             trace.instance_score = self._instance_score(features)
@@ -310,11 +310,9 @@ class AbstractOnlineSelector(AbstractSelector):
                     self.drift_steps.append(self.step_)
                     self.last_drift_step_ = self.step_
                     self.on_drift(signal)
-            # step_ + 1 = stream instances seen, the current one included
-            every = self.retrain_every
             if (
-                every
-                and (self.step_ + 1) % every == 0
+                self.retrain_every
+                and self._retrain_due(self.retrain_every)
                 and not self._retrained_this_step
             ):
                 self.retrain()
@@ -425,6 +423,14 @@ class AbstractOnlineSelector(AbstractSelector):
     def _default_gate(self) -> AbstractExtraRunGate:
         """Gate used when none is given: run all of the selector's nominees."""
         return AllNomineesGate()
+
+    def _retrain_due(self, every: int) -> bool:
+        """
+        Whether the schedule retrains after the current instance: after every
+        ``every`` stream instances (``step_ + 1`` = instances seen, the
+        current one included).
+        """
+        return (self.step_ + 1) % every == 0
 
     def _adaptation_active(self) -> bool:
         """``False`` skips detection and retraining for this instance (e.g.

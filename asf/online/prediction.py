@@ -24,8 +24,10 @@ class PredictionRecord:
         (higher = preferred; votes, UCB index, ...).
     uncertainty : float or None
         Selector-defined uncertainty (higher = less sure).
-    candidates : tuple[str, ...]
+    candidates : tuple[str, ...] or None
         Nominees for extra runs, most useful first; the gate picks from them.
+        ``None`` = no preference (a score gate then picks from all other
+        algorithms); ``()`` = nothing worth an extra run.
 
     ``score`` and ``uncertainty`` are not comparable across selectors.
     """
@@ -36,7 +38,7 @@ class PredictionRecord:
     score: float | None = None
     uncertainty: float | None = None
     scores: Mapping[str, float] | None = None
-    candidates: tuple[str, ...] = ()
+    candidates: tuple[str, ...] | None = None
     extras: tuple[str, ...] = ()
     instance_id: Any = None
 
