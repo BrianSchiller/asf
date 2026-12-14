@@ -144,6 +144,35 @@ def test_code_variant_maximizes_quality_end_to_end() -> None:
     assert result.summary()["closed_gap"] == 1.0
 
 
+def test_code_variant_retrains_at_the_instances_of_streamas() -> None:
+    # Rook's fixedretrain50: StreamAS.check_retrain counts the *earlier*
+    # instances, so it trains at 0-based instances 50, 100, 150, ...; here the
+    # first of them is the end of the reference period.
+    rng = np.random.default_rng(0)
+    n = 260
+    features = pd.DataFrame({"f": rng.normal(size=n)})
+    performance = pd.DataFrame(
+        {a: rng.random(n) for a in ("a", "b", "c")}
+    )
+    stream = InstanceStream(features, performance, cutoff=float("inf"))
+    code = OnlinePairwiseSelector(
+        variant="code",
+        reference_period=50,
+        retrain_every=50,
+        maximize=True,
+        random_state=0,
+    )
+    res = run_prequential(code, stream)
+    assert code._reference_trained_at == 50
+    assert res.retrain_steps == [100, 150, 200, 250]
+
+    # The paper variant keeps the generic rule: after every 50 instances.
+    paper = OnlinePairwiseSelector(
+        reference_period=50, retrain_every=50, maximize=True, random_state=0
+    )
+    assert run_prequential(paper, stream).retrain_steps == [99, 149, 199, 249]
+
+
 def test_invalid_configuration() -> None:
     with pytest.raises(ValueError):
         OnlinePairwiseSelector(n_additional=0)

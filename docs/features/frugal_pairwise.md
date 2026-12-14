@@ -10,7 +10,9 @@ from asf.online.selectors import FrugalPairwiseSelector
 from asf.online.gate import UncertaintyGate
 from asf.online.evaluation.prequential import run_prequential
 
-selector = FrugalPairwiseSelector(gate=UncertaintyGate(threshold=0.25), random_state=0)
+selector = FrugalPairwiseSelector(
+    gate=UncertaintyGate(threshold=0.25), cutoff=stream.cutoff, random_state=0
+)
 result = run_prequential(selector, stream, n_warmstart=20)
 print(result.summary()["extra_run_rate"])
 ```
@@ -37,7 +39,9 @@ print(result.summary()["extra_run_rate"])
    refitted (`update_every` batches this).
 
 Training labels: a finished run beats a timed-out run; pairs where both timed
-out are skipped, since they cost the most and teach nothing. A pair whose
+out are skipped, since they cost the most and teach nothing. A runtime counts as
+a timeout when it is at least `cutoff` (or `budget`), so a warm start of a
+runtime scenario must pass one of them; without it the selector refuses to fit. A pair whose
 labels all agree predicts `(k + 1) / (n + 2)` (Laplace) instead of 100 %, so a
 single example does not silence the gate. Pairs without data predict 0.5 and
 cast no vote, so on a cold start the gate fires until data arrives.
@@ -47,7 +51,7 @@ cast no vote, so on a cold start the gate fires until data arrives.
 | Parameter | Default | Meaning |
 |---|---|---|
 | `model_class` | `RandomForestClassifier` | Pair classifier; needs `predict_proba` |
-| `candidate_order` | `"uncertainty"` | Nominee order; `"random"` is the paper's random baseline; `"runner_up"` nominates only the algorithm with the second-most votes and uses the uncertainty of that one pair |
+| `candidate_order` | `"uncertainty"` | Nominee order; `"random"` shuffles the nominees (the gate still fires on the largest uncertainty, so this is not the paper's random baseline); `"runner_up"` nominates only the algorithm with the second-most votes and uses the uncertainty of that one pair |
 | `timeout_filter` | `False` | Drop a nominee if it and the chosen algorithm are both predicted to time out |
 | `timeout_voting` | `False` | Exclude predicted timeouts from voting (unless all are) |
 | `timeout_model_class` | `RandomForestClassifier` | Classifier of the timeout predictors |

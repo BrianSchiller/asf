@@ -42,6 +42,11 @@ class Posterior(ABC):
                 self.update(x, float(r), float(w))
 
     # ---------------------------------------------------------- querying
+    @property
+    @abstractmethod
+    def n_effective(self) -> float:
+        """Total weight of the observations (0 = no data, only the prior)."""
+
     @abstractmethod
     def mean(self, x: np.ndarray) -> float:
         """Posterior mean of the expected reward at ``x``."""
@@ -96,10 +101,12 @@ class BayesianLinearRegression(Posterior):
     def reset(self) -> None:
         self.A = self.prior_precision * np.eye(self.dim)
         self.b = np.zeros(self.dim)
+        self._weight = 0.0
         self._cache: tuple[np.ndarray, np.ndarray] | None = None
 
     def update(self, x: np.ndarray, reward: float, weight: float = 1.0) -> None:
         x = np.asarray(x, dtype=float)
+        self._weight += weight
         self.A += weight * np.outer(x, x)
         self.b += weight * reward * x
         self._cache = None
@@ -109,6 +116,7 @@ class BayesianLinearRegression(Posterior):
         prior = self.prior_precision * np.eye(self.dim)
         self.A = gamma * (self.A - prior) + prior
         self.b = gamma * self.b
+        self._weight *= gamma
         self._cache = None
 
     def fit(self, X: np.ndarray, rewards: np.ndarray, weights: np.ndarray) -> None:
@@ -116,6 +124,7 @@ class BayesianLinearRegression(Posterior):
         w = np.asarray(weights, dtype=float)
         self.A = self.prior_precision * np.eye(self.dim) + (X * w[:, None]).T @ X
         self.b = X.T @ (w * np.asarray(rewards, dtype=float))
+        self._weight = float(w.sum())
         self._cache = None
 
     def _posterior(self) -> tuple[np.ndarray, np.ndarray]:
@@ -124,6 +133,10 @@ class BayesianLinearRegression(Posterior):
             A_inv = np.linalg.inv(self.A)
             self._cache = (A_inv @ self.b, A_inv)
         return self._cache
+
+    @property
+    def n_effective(self) -> float:
+        return self._weight
 
     @property
     def theta(self) -> np.ndarray:
@@ -235,6 +248,10 @@ class BetaPosterior(Posterior):
         self._check(r)
         self.alpha = float(w @ r)
         self.beta = float(w @ (1.0 - r))
+
+    @property
+    def n_effective(self) -> float:
+        return self.alpha + self.beta
 
     def _params(self) -> tuple[float, float]:
         return self.alpha + self.prior_alpha, self.beta + self.prior_beta

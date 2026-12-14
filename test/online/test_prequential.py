@@ -188,7 +188,7 @@ DETERMINISTIC = {
         random_state=seed,
     ),
     "frugal": lambda seed: FrugalPairwiseSelector(
-        model_class=DecisionTreeClassifier, random_state=seed
+        model_class=DecisionTreeClassifier, cutoff=CUTOFF, random_state=seed
     ),
     "rook": lambda seed: OnlinePairwiseSelector(reference_period=20, random_state=seed),
     "epm": lambda seed: OnlineEPMSelector(

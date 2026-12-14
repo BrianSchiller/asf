@@ -196,6 +196,19 @@ def test_greedy_primary_exploits_and_nominates_the_policy_arm() -> None:
     assert _with_arms(_ucb(primary="greedy"), arms)._select(ROW).chosen == "c"
 
 
+@pytest.mark.parametrize("maximize", [False, True])
+def test_greedy_tries_unplayed_arms_first_under_a_proper_prior(maximize: bool) -> None:
+    # A proper prior has a finite width and mean 0; an unplayed arm must
+    # still come first, whatever the sign of the observed rewards.
+    sel = _ucb(primary="greedy", prior_precision=1.0, maximize=maximize)
+    sel.fit(STREAM.features.iloc[:0], STREAM.performance.iloc[:0])
+    for arm, mean in {"a": 5.0, "b": -5.0}.items():
+        post = sel._cell_posteriors(0, "main")[arm]
+        post.update(np.ones(1), mean, 10.0)
+    assert np.isfinite(sel._cell_posteriors(0, "main")["c"].width(np.ones(1)))
+    assert sel._select(ROW).chosen == "c"
+
+
 # ---------------------------------------------------------------- runtime
 @pytest.mark.parametrize("kind", ["log", "par", "unit"])
 def test_to_performance_inverts_the_runtime_rewards(kind: str) -> None:

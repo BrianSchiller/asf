@@ -34,10 +34,13 @@ def detection_metrics(
     """
     Compare detected drift steps with injected drift points.
 
-    A detection in ``[p, p + tolerance]`` counts for drift point ``p``; all
-    others are false alarms (including repeat signals). Returns
-    ``mean_delay`` (NaN if nothing was detected), ``n_missed`` and
-    ``n_false_alarms``.
+    A drift point ``p`` is detected if some detection lies in
+    ``[p, p + tolerance]``; its delay is that of the first one. Every
+    detection inside the window of *some* drift point is a hit, so repeat
+    signals within the window are not false alarms, and one detection can
+    serve two drift points whose windows overlap. Only detections outside
+    every window are false alarms. Returns ``mean_delay`` (over the detected
+    drift points; NaN if none), ``n_missed`` and ``n_false_alarms``.
     """
     delays: list[int] = []
     missed = 0

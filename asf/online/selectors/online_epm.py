@@ -84,11 +84,17 @@ def jackknife_after_bootstrap_sd(
 class _AlgorithmModel:
     """A fitted model of one algorithm and what it was fitted on."""
 
-    imputer: SimpleImputer
+    imputer: SimpleImputer | None
     estimator: Any
     oob: np.ndarray | None  # (n, B) out-of-bag mask, only for the jackknife
     signature: tuple[int, int, float]  # first/last training row, cutoff
     n_rows: int
+    constant: float | None = None  # prediction without an estimator
+
+    @property
+    def is_fitted(self) -> bool:
+        """``False`` for the constant stand-in of an all-dropped algorithm."""
+        return self.constant is None
 
 
 class OnlineEPMSelector(AbstractOnlineSelector):
@@ -115,7 +121,10 @@ class OnlineEPMSelector(AbstractOnlineSelector):
       ``par_factor * cutoff`` unless ``imputation`` is set. The cutoff is the
       last observation's, before the first one ``budget``.
     * Censored imputation (Tornede et al., 2022; not in the paper):
-      ``CutoffImputer`` trains on the budget, ``DropCensored`` drops the run,
+      ``CutoffImputer`` trains on the budget, ``DropCensored`` drops the run
+      (an algorithm all of whose runs were dropped is predicted at the
+      cutoff with ``sd = 0`` instead of being "unmodelled", which would force
+      it to be tried again and again),
       ``ExpectedImputer`` runs Schmee and Hahn (1979) via
       :func:`~asf.preprocessing.schmee_hahn_imputer.schmee_hahn_impute`
       (up to ``imputation_max_iter + 1`` fits per algorithm, stopping at
@@ -238,7 +247,10 @@ class OnlineEPMSelector(AbstractOnlineSelector):
         if self.pending_ >= self.update_every:
             self.pending_ = 0
             self._update_models(only_missing=False)
-        elif any(str(a) not in self.models_ for a in observation.runtimes):
+        elif any(
+            str(a) not in self.models_ or not self.models_[str(a)].is_fitted
+            for a in observation.runtimes
+        ):
             self._update_models(only_missing=True)
 
     def _retrain(self) -> None:
@@ -289,41 +301,63 @@ class OnlineEPMSelector(AbstractOnlineSelector):
             unsolved = censored.to_numpy(dtype=bool) | (values >= self.cutoff_)
         return unsolved & ~np.isnan(values)
 
-    def _training_data(self) -> tuple[np.ndarray, np.ndarray, int]:
-        """Features, targets and the row number of the first training row."""
+    def _training_data(self) -> tuple[np.ndarray, np.ndarray, int, np.ndarray]:
+        """Features, targets, the row number of the first training row and
+        which runs were executed (a dropped run has target ``NaN``)."""
         assert self.buffer is not None
         first = self.n_rows_seen_ - len(self.buffer)
         skip = max(0, self.first_row_ - first)
         X = self.buffer.features().to_numpy(dtype=float)[skip:]
+        performance = self.buffer.performance().iloc[skip:]
         Y = self._training_targets(
-            self.buffer.performance().iloc[skip:],
-            self.buffer.censored_mask().iloc[skip:],
+            performance, self.buffer.censored_mask().iloc[skip:]
         )
-        return X, Y, first + skip
+        ran = ~np.isnan(performance.to_numpy(dtype=float))
+        return X, Y, first + skip, ran
 
     def _update_models(self, only_missing: bool) -> None:
         """
         Fit models of algorithms without one and, unless ``only_missing``,
         refit models whose training data changed; drop models without data.
         """
-        X, Y, first = self._training_data()
+        X, Y, first, ran = self._training_data()
         rows = np.arange(len(X)) + first
         for j, algo in enumerate(self.algorithms):
             observed = ~np.isnan(Y[:, j])
             current = self.models_.get(algo)
-            if only_missing and current is not None:
+            if only_missing and current is not None and current.is_fitted:
                 continue
             if not observed.any():
-                self.models_.pop(algo, None)
+                if ran[:, j].any():  # only dropped runs: at least the cutoff
+                    self.models_[algo] = self._constant_model(rows[ran[:, j]])
+                else:
+                    self.models_.pop(algo, None)
                 continue
             seen = rows[observed]
             signature = (int(seen[0]), int(seen[-1]), self.cutoff_)
-            if current is not None and current.signature == signature:
+            if (
+                current is not None
+                and current.is_fitted
+                and current.signature == signature
+            ):
                 continue
             y = Y[observed, j]
             if isinstance(self.imputation, ExpectedImputer):
                 y = self._schmee_hahn(j, X[observed], y)
             self.models_[algo] = self._fit_model(j, X[observed], y, signature)
+
+    def _constant_model(self, rows: np.ndarray) -> _AlgorithmModel:
+        """
+        Stand-in for an algorithm whose runs were all dropped (unsolved):
+        predicts the cutoff on the target scale, ``sd = 0``. Its true runtime
+        is at least that, so it is not preferred over any algorithm predicted
+        to finish, and it is not forced like an algorithm without data.
+        """
+        value = self.cutoff_
+        if self.target_transform == "log10":
+            value = math.log10(max(value, LOG_FLOOR))
+        signature = (int(rows[0]), int(rows[-1]), self.cutoff_)
+        return _AlgorithmModel(None, None, None, signature, 0, constant=value)
 
     def _schmee_hahn(self, index: int, X: np.ndarray, y: np.ndarray) -> np.ndarray:
         """
@@ -380,6 +414,9 @@ class OnlineEPMSelector(AbstractOnlineSelector):
         self, model: _AlgorithmModel, x: np.ndarray
     ) -> tuple[float, float | None]:
         """Prediction and standard error (target scale) for one instance."""
+        if model.constant is not None:
+            return model.constant, None if self.uncertainty is None else 0.0
+        assert model.imputer is not None
         X = model.imputer.transform(x)
         if self.uncertainty is None:
             return float(model.estimator.predict(X)[0]), None

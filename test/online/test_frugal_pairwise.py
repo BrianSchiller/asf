@@ -30,6 +30,7 @@ def _warm(perf: list[list[float]]) -> tuple[pd.DataFrame, pd.DataFrame]:
 def _selector(**kwargs: object) -> FrugalPairwiseSelector:
     kwargs.setdefault("model_class", DecisionTreeClassifier)
     kwargs.setdefault("random_state", 0)
+    kwargs.setdefault("cutoff", float("inf"))
     return FrugalPairwiseSelector(**kwargs)  # type: ignore[arg-type]
 
 
@@ -261,9 +262,25 @@ def test_timeout_predictors_are_trained_from_warm_start() -> None:
 
 def test_timeout_predictors_need_cutoff_and_minimisation() -> None:
     with pytest.raises(ValueError, match="cutoff"):
-        _fitted(timeout_filter=True)
+        _fitted(timeout_filter=True, cutoff=None)
     with pytest.raises(ValueError, match="minimised"):
         _selector(timeout_voting=True, maximize=True)
+
+
+def test_warm_start_needs_a_cutoff() -> None:
+    # Without one, warm-start timeouts would look like finished runs.
+    with pytest.raises(ValueError, match="cutoff"):
+        _fitted(cutoff=None)
+    _selector(cutoff=None, maximize=True).fit(*_warm([[1.0, 2.0, 3.0]]))
+
+
+def test_warm_start_double_timeouts_are_not_training_rows() -> None:
+    # ASlib codes unsolved runs as cutoff + 1: rows 1 and 2 time out on a and b.
+    warm = _warm([[1.0, 2.0, 3.0], [11.0, 11.0, 3.0], [11.0, 11.0, 3.0]])
+    sel = _selector(cutoff=10.0)
+    sel.fit(*warm)
+    assert sel.pair_n_train_[0, 1] == 1
+    assert sel.pair_n_train_[0, 2] == 3
 
 
 # ---------------------------------------------------------------- responses

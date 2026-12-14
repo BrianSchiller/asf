@@ -72,3 +72,29 @@ def test_schmee_hahn_impute_all_censored_converges() -> None:
     assert np.all(np.isfinite(y_imp))
     assert np.all(y_imp >= budget)
     assert model is not None
+
+
+class FixedZeroModel:
+    """Predicts 0 everywhere, so the imputation is one truncated-normal mean."""
+
+    def fit(self, X: Any, y: Any) -> None:
+        pass
+
+    def predict(self, X: Any) -> Any:
+        return np.zeros(len(X))
+
+
+def test_schmee_hahn_impute_far_tail_stays_above_budget() -> None:
+    # Observed residuals +-0.1 -> sigma = 0.1; budget 3 -> z = 30, where the
+    # naive 1 - Phi(z) underflows to 0. The imputed value must be the
+    # truncated-normal mean E[Y | Y >= 3], never below the budget.
+    from scipy.stats import truncnorm
+
+    y_raw = np.array([0.1, -0.1, 0.1, -0.1, 3.0, 5.0])
+    X = np.zeros((6, 1))
+    y_imp, _ = schmee_hahn_impute(lambda: FixedZeroModel(), y_raw, X, budget=3.0)
+
+    sigma = 0.1
+    exact = truncnorm.mean(3.0 / sigma, np.inf, loc=0.0, scale=sigma)
+    assert np.all(y_imp[4:] >= 3.0)
+    assert np.allclose(y_imp[4:], exact, rtol=1e-9)

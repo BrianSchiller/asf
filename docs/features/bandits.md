@@ -154,10 +154,13 @@ LinTSSelector(imputation=SampledImputer(), budget=stream.cutoff, random_state=0)
 
 | Rule | Learnt reward of a censored run | Source |
 |---|---|---|
-| `CutoffImputer()` | reward of solving exactly at the budget | eq. 11 |
-| `DropCensored()` | nothing (the arm is not updated) | BlindUCB, eq. 9 |
-| `ExpectedImputer()` | mean of the arm's predictive distribution beyond the budget | Buckley-James, as described in their text |
-| `SampledImputer(max_tries=20)` | a posterior draw beyond the budget, after 20 failed draws the budget | Algorithm 1, lines 17-20, and their code |
+| `CutoffImputer()` | reward of solving exactly at the budget | imputation by the cutoff, Sec. 4.1 |
+| `DropCensored()` | nothing (the arm is not updated) | BlindUCB, Sec. 4 |
+| `ExpectedImputer()` | mean of the arm's predictive distribution beyond the budget | Buckley-James, as described in Sec. 5.2 |
+| `SampledImputer(max_tries=20)` | a posterior draw beyond the budget, after 20 failed draws the budget | Buckley-James-inspired sampling of revisited Thompson sampling (`bj_thompson`), Sec. 5.2, and their code |
+
+Sections refer to the paper's structure. Equation and algorithm numbers are
+not used because they differ between versions of the paper.
 
 * The rule uses the arm's posterior *before* the update, at the current
   instance. `SampledImputer` draws from the posterior of the mean (their code

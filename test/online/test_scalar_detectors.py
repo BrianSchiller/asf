@@ -16,6 +16,7 @@ from asf.online.drift import (
     LogRuntimeResidual,
 )
 from asf.online.drift.abstract_detector import AbstractScalarDriftDetector
+from asf.online.drift.scalar import _CensoredInput
 from asf.online.evaluation import run_prequential
 from asf.online.imputation import (
     CensoredImputer,
@@ -448,3 +449,18 @@ def test_detector_restarts_when_the_model_is_reset() -> None:
     assert list(steps["response"][steps["drift_signal"]]) == ["reset"]
     # the window was emptied at the drift step and grew by one per step since
     assert detector.width_ == len(steps) - 1 - drifts[0]
+
+
+def test_sampled_rule_draws_from_the_spread_of_the_values() -> None:
+    # Bound 1 sd above the mean: ~16% of N(mean, sd) lies above it, so most
+    # of 20 tries succeed. With the sd of the mean (sd / sqrt(400)) the bound
+    # is 20 standard errors away and every draw falls back to the bound.
+    values = np.random.default_rng(0).normal(size=400)
+    hits = 0
+    for seed in range(50):
+        det = _CensoredInput(SampledImputer(), random_state=seed)
+        for v in values:
+            det._resolve(v, False)
+        bound = det._mean_exact + math.sqrt(det._ss_exact / (det._n_exact - 1))
+        hits += det._resolve(bound, True) > bound
+    assert hits >= 45

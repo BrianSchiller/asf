@@ -16,6 +16,7 @@ from asf.online.drift.abstract_detector import AbstractScalarDriftDetector, Drif
 from asf.online.drift.statistics import LogRuntimeResidual
 from asf.online.evaluation.prequential import OnlineResult, run_prequential
 from asf.online.gate import AllNomineesGate
+from asf.online.imputation import DropCensored
 from asf.online.retraining.response import ResetResponse, ReweightResponse
 from asf.online.selectors import OnlineEPMSelector
 from asf.online.selectors.online_epm import jackknife_after_bootstrap_sd
@@ -235,7 +236,7 @@ def test_log10_predictions_are_back_transformed() -> None:
 def test_censored_observation_is_learned_as_par10(fitted: OnlineEPMSelector) -> None:
     fitted.update_every = 1
     fitted.observe(obs(0, {"a": CUTOFF}, censored=("a",)))
-    _, Y, _ = fitted._training_data()
+    _, Y, _, _ = fitted._training_data()
     assert Y[-1, 0] == 10 * CUTOFF
 
 
@@ -256,6 +257,30 @@ def test_cold_start_tries_every_algorithm_once() -> None:
     assert sorted(chosen) == ["a", "b", "c"]
     sel.propose(one_row(3))
     assert sel.last_prediction_.predicted_runtime is not None  # type: ignore[union-attr]
+
+
+def test_drop_censored_does_not_lock_onto_an_always_timing_out_algorithm() -> None:
+    # "t" only ever times out: all its runs are dropped. It must not count as
+    # unmodelled (tried first, forever) but be predicted at the cutoff.
+    feats, perf = frames([], algos=("a", "b", "t"))
+    sel = make_selector(imputation=DropCensored())
+    sel.fit(feats.iloc[:0], perf.iloc[:0])
+    truth = {"a": 5.0, "b": 8.0, "t": CUTOFF}
+    chosen = []
+    for i in range(30):
+        sel.propose(one_row(i))
+        arm = sel.last_prediction_.chosen  # type: ignore[union-attr]
+        chosen.append(arm)
+        censored = ("t",) if arm == "t" else ()
+        sel.observe(obs(i, {arm: truth[arm]}, censored))
+    assert chosen.count("t") == 1  # once in the cold start, never again
+    model = sel.models_["t"]
+    assert not model.is_fitted and model.constant == CUTOFF
+    assert sel._predict_model(model, one_row().to_numpy()) == (CUTOFF, 0.0)
+
+    # a first solved run replaces the stand-in by a real model at once
+    sel.observe(obs(99, {"t": 3.0}))
+    assert sel.models_["t"].is_fitted
 
 
 def test_update_schedule_counts_data_points(
@@ -306,7 +331,7 @@ def test_reset_forgets_everything(fitted: OnlineEPMSelector) -> None:
     fitted.observe(obs(0, {"a": 7.0}))
     assert set(fitted.models_) == {"a"}
     assert fitted.models_["a"].n_rows == 1  # warm-start rows are forgotten
-    X, Y, _ = fitted._training_data()
+    X, Y, _, _ = fitted._training_data()
     assert len(X) == 1
 
 

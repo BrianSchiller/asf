@@ -48,8 +48,14 @@ Aggregate = Literal["mean", "min", "max"]
 
 
 def _mean(posterior: Posterior, x: np.ndarray) -> float:
-    """Posterior mean; ``inf`` without data, so greedy tries such arms first."""
-    return posterior.mean(x) if np.isfinite(posterior.width(x)) else math.inf
+    """
+    Posterior mean; ``inf`` without data, so greedy tries such arms first.
+
+    "Without data" is zero observation weight, not an infinite width: a proper
+    prior has a finite width, and its mean (0) would make an unplayed arm look
+    best or worst depending on the reward's sign.
+    """
+    return posterior.mean(x) if posterior.n_effective > 0 else math.inf
 
 
 class AbstractContextualBandit(AbstractOnlineSelector):
@@ -348,7 +354,7 @@ class AbstractContextualBandit(AbstractOnlineSelector):
         cutoff: float,
     ) -> dict[str, float]:
         """
-        Rewards with censored runs imputed (Tornede et al., Alg. 1 l. 17-20).
+        Rewards with censored runs imputed (Tornede et al., Section 5.2).
 
         A run is censored if marked so or its runtime reached the cutoff; its
         true reward is at most ``solved_reward(min(runtime, cutoff))``. The
