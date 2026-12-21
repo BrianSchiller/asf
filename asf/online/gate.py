@@ -129,10 +129,21 @@ class AfterDriftGate(AbstractExtraRunGate):
 
     One full round right after a change gives the selector a comparison of
     all algorithms on the new data (for a pairwise selector: every pair).
+    A round in which every run was censored teaches nothing: it is repeated on
+    the next instance, up to ``max_rounds`` rounds per signal (``None`` = until
+    an algorithm finishes; default 1 = never repeated).
     """
 
-    def __init__(self, gate: AbstractExtraRunGate | None = None) -> None:
+    def __init__(
+        self, gate: AbstractExtraRunGate | None = None, max_rounds: int | None = 1
+    ) -> None:
+        if max_rounds is not None and (
+            isinstance(max_rounds, bool) or max_rounds % 1 != 0 or max_rounds < 1
+        ):
+            raise ValueError("max_rounds must be an integer >= 1 or None.")
         self.gate = gate if gate is not None else NoExtrasGate()
+        self.max_rounds = None if max_rounds is None else int(max_rounds)
+        self._round = 0  # number of the current or due full round (0 = none)
 
     @property
     def needs_instance_score(self) -> bool:  # type: ignore[override]
@@ -140,13 +151,22 @@ class AfterDriftGate(AbstractExtraRunGate):
 
     def extras(self, context: GateContext) -> Sequence[str]:
         if context.steps_since_drift == 1:  # the signal came on the previous instance
+            self._round = 1
+        if self._round:
             return context.ranked_alternatives()
         return self.gate.extras(context)
 
     def observe(self, prediction: PredictionRecord, observation: "Observation") -> None:
+        if self._round:
+            unsolved = observation.censored.issuperset(observation.runtimes)
+            if unsolved and (self.max_rounds is None or self._round < self.max_rounds):
+                self._round += 1
+            else:
+                self._round = 0
         self.gate.observe(prediction, observation)
 
     def reset(self) -> None:
+        self._round = 0
         self.gate.reset()
 
 
