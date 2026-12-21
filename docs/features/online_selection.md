@@ -107,7 +107,9 @@ nominees first and then by descending score.
 default gate, so every selector keeps its built-in behaviour: the Rook
 selector runs `n_additional` extras, the bandits none. `NoExtrasGate()` runs
 none. `AfterDriftGate(gate)` runs every algorithm on the first instance
-after a drift signal and leaves all other instances to `gate`.
+after a drift signal and leaves all other instances to `gate`; if every run of
+that round times out, `max_rounds` (default 1, `None` = no limit) allows
+repeating it on the next instances until an algorithm finishes.
 `PeriodicGate(every, gate)` does the same on every `every`-th instance, with
 no detector (the control for `AfterDriftGate`). The selector
 rejects unknown algorithms and drops duplicates and the primary choice from a

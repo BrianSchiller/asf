@@ -16,6 +16,7 @@ from asf.online.drift import AbstractDriftDetector, DriftSignal
 from asf.online.evaluation import describe, run_prequential
 from asf.online.gate import (
     AbstractExtraRunGate,
+    AfterDriftGate,
     AllNomineesGate,
     CloseCallGate,
     GateContext,
@@ -40,6 +41,7 @@ from .conftest import (
     PredictingSelector,
     ScriptedDetector,
     make_stream,
+    stream_from,
     three_algo_stream,
 )
 
@@ -397,6 +399,89 @@ def test_periodic_gate_inside_a_selector() -> None:
     n_runs = res.steps["n_runs"].to_numpy()
     full = np.arange(len(n_runs)) % 4 == 0
     assert (n_runs[full] == 3).all() and (n_runs[~full] == 1).all()
+
+
+def _full_rounds(
+    gate: AfterDriftGate, solved: str, signals: tuple[int, ...] = (0,)
+) -> list[int]:
+    """Steps with a full round. ``solved[t]``: ``1`` = only ``c`` finishes on
+    instance ``t``, ``0`` = nothing does; ``signals``: steps with a signal."""
+    inner = gate.gate = FixedGate([])
+    full = []
+    last: int | None = None
+    for t, ok in enumerate(solved):
+        ctx = replace(
+            _ctx(), step=t, steps_since_drift=None if last is None else t - last
+        )
+        n_asked = len(inner.contexts)
+        extras = tuple(gate.extras(ctx))
+        assert len(inner.contexts) == n_asked + (not extras)  # not asked if full
+        if extras:
+            assert extras == ("b", "c")
+            full.append(t)
+        ran = ("a", *extras)
+        censored = frozenset(ran) - ({"c"} if ok == "1" else set())
+        gate.observe(
+            ctx.prediction,
+            Observation("x", _FEATURES, dict.fromkeys(ran, 1.0), censored, CUTOFF),
+        )
+        if t in signals:
+            last = t
+    return full
+
+
+@pytest.mark.parametrize(
+    ("max_rounds", "solved", "signals", "expected"),
+    [
+        (1, "000000", (0,), [1]),  # default: never repeated
+        (5, "010000", (0,), [1]),  # one finisher is enough
+        (5, "000100", (0,), [1, 2, 3]),
+        (2, "000000", (0,), [1, 2]),
+        (None, "0" * 30, (0,), list(range(1, 30))),
+        (None, "000010", (0,), [1, 2, 3, 4]),
+        (3, "00000000", (0, 2), [1, 2, 3, 4, 5]),  # restarts while pending
+        (2, "00000000", (0, 4), [1, 2, 5, 6]),  # restarts once used up
+        (3, "000000", (), []),
+    ],
+)
+def test_after_drift_gate_repeats_unsolved_full_rounds(
+    max_rounds: int | None, solved: str, signals: tuple[int, ...], expected: list[int]
+) -> None:
+    gate = AfterDriftGate(max_rounds=max_rounds)
+    assert _full_rounds(gate, solved, signals) == expected
+
+
+def test_after_drift_gate_default_reset_and_validation() -> None:
+    assert AfterDriftGate().max_rounds == 1
+    gate = AfterDriftGate(max_rounds=None)
+    assert _full_rounds(gate, "000") == [1, 2]  # a repeat is still due
+    gate.reset()
+    assert _full_rounds(gate, "000", signals=()) == []
+    for bad in (0, -1, 1.5, True, math.inf):
+        with pytest.raises(ValueError):
+            AfterDriftGate(max_rounds=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("max_rounds", "full"), [(1, [3]), (2, [3, 4]), (None, [3, 4, 5])]
+)
+def test_after_drift_gate_repeats_inside_a_selector(
+    max_rounds: int | None, full: list[int]
+) -> None:
+    perf = np.tile([5.0, 50.0, 20.0], (30, 1))
+    perf[[13, 14, 20]] = 2 * CUTOFF  # steps 3, 4 and 10: nobody finishes
+    perf[15, :2] = 2 * CUTOFF  # step 5: only c does
+    sel = ThompsonSamplingSelector(
+        budget=CUTOFF,
+        gate=AfterDriftGate(max_rounds=max_rounds),
+        detector=ScriptedDetector(drift_at={3}),  # signal on step 2
+        random_state=0,
+    )
+    res = run_prequential(sel, stream_from(np.zeros(30), perf), n_warmstart=10)
+    expected = [3 if t in full else 1 for t in range(20)]
+    assert res.steps["n_runs"].tolist() == expected
+    params = res.meta["selector"]["params"]["gate"]["params"]
+    assert params["max_rounds"] == max_rounds
 
 
 @pytest.mark.parametrize(
