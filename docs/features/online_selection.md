@@ -417,6 +417,8 @@ and `meta.json` (everything else). Parquet columns use only `string`,
 | `runs` | string | JSON `{algorithm: {"runtime": float, "censored": bool}}` for every executed algorithm, in schedule order; runtime capped at the budget |
 | `n_runs` | int64 | Distinct algorithms executed |
 | `pred_runtime`, `pred_score`, `pred_uncertainty` | float64 | Prediction record of the primary choice (NaN if not available) |
+| `scores` | string | JSON `{algorithm: score}` of the selector for every algorithm it scored (votes, UCB index, ...; higher = preferred), 6 significant digits; `null` if it has none |
+| `rival_probs` | string | JSON `{algorithm: p}`, probability that it beats the primary choice, for pairs with a trained model (frugal selector); `null` for other selectors |
 | `instance_score` | float64 | Detector's per-instance score passed to the gate (NaN if not requested) |
 | `primary_runtime`, `primary_censored` | float64, bool | Observed (capped) runtime of the primary run and whether it was censored |
 | `cost_primary`, `cost_best_of_scheduled` | float64 | PAR-k under both result modes |

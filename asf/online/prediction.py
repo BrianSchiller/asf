@@ -22,6 +22,9 @@ class PredictionRecord:
     score, scores : float / Mapping[str, float] or None
         Selector-internal preference of ``chosen`` / of every algorithm
         (higher = preferred; votes, UCB index, ...).
+    rival_probs : Mapping[str, float] or None
+        Probability that each other algorithm beats ``chosen``, for the pairs
+        with a trained model (``None`` for selectors without pair models).
     uncertainty : float or None
         Selector-defined uncertainty (higher = less sure).
     candidates : tuple[str, ...] or None
@@ -38,6 +41,7 @@ class PredictionRecord:
     score: float | None = None
     uncertainty: float | None = None
     scores: Mapping[str, float] | None = None
+    rival_probs: Mapping[str, float] | None = None
     candidates: tuple[str, ...] | None = None
     extras: tuple[str, ...] = ()
     instance_id: Any = None

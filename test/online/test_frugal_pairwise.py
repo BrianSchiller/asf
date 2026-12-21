@@ -99,6 +99,7 @@ def test_select_hand_case() -> None:
     record = sel._select(_one())
     assert record.chosen == "c"
     assert record.scores == {"a": 1.0, "b": 0.0, "c": 2.0}
+    assert record.rival_probs == pytest.approx({"a": 0.4, "b": 0.3})
     assert record.score == 2.0
     assert record.candidates == ("a", "b")
     assert record.uncertainty == pytest.approx(0.4)
@@ -152,6 +153,7 @@ def test_cold_start_is_maximally_uncertain_and_ties_are_seeded() -> None:
         assert record.uncertainty == 0.5
         assert set(record.candidates) == set(ALGOS) - {record.chosen}
         assert set(record.scores.values()) == {0.0}  # type: ignore[union-attr]
+        assert record.rival_probs == {}  # no pair is trained yet
         twin = _selector(random_state=seed)
         twin.fit(*_warm([])[0:1], pd.DataFrame(columns=ALGOS))
         assert twin._select(_one()).chosen == record.chosen

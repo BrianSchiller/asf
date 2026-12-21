@@ -195,6 +195,11 @@ class FrugalPairwiseSelector(AbstractOnlineSelector, AbstractModelBasedSelector)
             score=float(votes[chosen]),
             uncertainty=float(uncertainty.max()) if len(others) else 0.0,
             scores={a: float(v) for a, v in zip(self.algorithms, votes)},
+            rival_probs={
+                a: float(probs[i, chosen])
+                for i, a in enumerate(self.algorithms)
+                if (min(i, chosen), max(i, chosen)) in self._models
+            },
             candidates=tuple(self.algorithms[int(a)] for a in others[order]),
         )
 

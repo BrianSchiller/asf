@@ -36,6 +36,8 @@ STEP_COLUMNS: dict[str, str] = {
     "n_runs": "int64",
     "pred_runtime": "float64",
     "pred_score": "float64",
+    "scores": "string",
+    "rival_probs": "string",
     "pred_uncertainty": "float64",
     "instance_score": "float64",
     "primary_runtime": "float64",
@@ -224,10 +226,6 @@ def run_prequential(
     ``result_mode=None`` takes the selector's ``RESULT_MODE``. Both are
     logged. ``compute_cost`` is reported separately (not on the PAR-k scale).
 
-    SBS is the best single algorithm on the *evaluated* stream (hindsight);
-    the warm-start SBS is logged as ``sbs_cost_warmstart``. VBS ties go to the
-    stream's algorithm order.
-
     With ``selector.maximize=True`` costs are raw quality scores; this needs
     ``cutoff=inf`` and no run budgets (scores reveal no runtimes), and
     ``compute_cost`` is NaN.
@@ -285,7 +283,7 @@ def run_prequential(
                 continue
             limit = cutoff if not budget or budget <= 0 else min(budget, cutoff)
             true_rt = float(truth[algo])
-            if true_rt < limit:  # runtime == limit counts as a timeout
+            if true_rt < limit:
                 runs[algo] = true_rt
             else:
                 runs[algo] = limit
@@ -336,6 +334,8 @@ def run_prequential(
                 "n_runs": len(runs),
                 "pred_runtime": _num(record.predicted_runtime if record else None),
                 "pred_score": _num(record.score if record else None),
+                "scores": _json(_rounded(record.scores if record else None)),
+                "rival_probs": _json(_rounded(record.rival_probs if record else None)),
                 "pred_uncertainty": _num(record.uncertainty if record else None),
                 "instance_score": _num(trace.instance_score if trace else None),
                 "primary_runtime": float(runs[primary_algo]),
@@ -403,6 +403,11 @@ def run_prequential(
 def _num(value: float | None) -> float:
     """``None`` -> NaN, everything else -> float."""
     return float("nan") if value is None else float(value)
+
+
+def _rounded(values: Mapping[str, float] | None) -> dict[str, float] | None:
+    """Values at 6 significant digits, which halves the size of the file."""
+    return None if values is None else {a: float(f"{v:.6g}") for a, v in values.items()}
 
 
 def _json(value: Any) -> str:

@@ -338,8 +338,8 @@ class AbstractOnlineSelector(AbstractSelector):
         """Retrain now (timed and recorded); the detector is re-referenced."""
         start = time.perf_counter()
         self._retrain()
-        self.retrain_steps.append(self.step_)
         self.retrain_seconds += time.perf_counter() - start
+        self.retrain_steps.append(self.step_)
         self._retrained_this_step = True
         self._rereference_pending = True
 

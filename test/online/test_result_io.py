@@ -17,6 +17,7 @@ from asf.online.evaluation import (
     OnlineResult,
     run_prequential,
 )
+from asf.online.evaluation.prequential import _json, _rounded
 from asf.online.selectors import OnlinePairwiseSelector, ThompsonSamplingSelector
 from asf.online.streams.stream import InstanceStream
 
@@ -86,6 +87,29 @@ def test_roundtrip_is_lossless(tmp_path: Path) -> None:
     a, b = loaded.summary(), result.summary()
     assert a.keys() == b.keys()
     assert all(a[k] == b[k] or (math.isnan(a[k]) and math.isnan(b[k])) for k in a)
+
+
+def test_scores_of_all_algorithms_are_saved() -> None:
+    steps = _rook_result().steps
+    scores = steps["scores"].map(json.loads)
+    # random choices in the reference period: no votes yet
+    assert scores[:30].isna().all() and scores[30:].notna().all()
+    for row, votes in zip(steps[30:].itertuples(), scores[30:]):
+        assert set(votes) == set(make_stream().performance.columns)
+        assert votes[row.primary] == row.pred_score == max(votes.values())
+    assert (steps["rival_probs"] == "null").all()  # frugal only
+
+
+def test_scores_are_rounded_and_infinities_become_null() -> None:
+    assert _json(_rounded({"a": 1 / 3, "b": -math.inf})) == '{"a":0.333333,"b":null}'
+    assert _json(_rounded(None)) == "null"
+
+
+def test_result_without_scores_loads(tmp_path: Path) -> None:
+    result = _rook_result()
+    result.steps = result.steps.drop(columns=["scores", "rival_probs"])
+    loaded = OnlineResult.load(result.save(tmp_path / "old"))
+    assert "scores" not in loaded.steps
 
 
 def test_file_schema(tmp_path: Path) -> None:
